@@ -18,11 +18,22 @@ export function registerHealthTools(server) {
     catch (err) { return jsonResult({ success: false, error: err.message }, true); }
   });
 
-  server.tool('tv_launch', 'Launch TradingView Desktop with Chrome DevTools Protocol (remote debugging) enabled. Auto-detects install location on Mac, Windows, and Linux.', {
+  server.tool('tv_launch', 'Launch TradingView Desktop with Chrome DevTools Protocol (remote debugging) enabled. Auto-detects install location on Mac, Windows, and Linux. Pass browser: "chrome" to launch a Chrome/Chromium browser opened to tradingview.com/chart instead.', {
     port: z.coerce.number().optional().describe('CDP port (default 9222)'),
-    kill_existing: z.coerce.boolean().optional().describe('Kill existing TradingView instances first (default true)'),
-  }, async ({ port, kill_existing }) => {
-    try { return jsonResult(await core.launch({ port, kill_existing })); }
+    kill_existing: z.coerce.boolean().optional().describe('Kill existing TradingView (or Chrome) instances first. Defaults: true for desktop, false for chrome.'),
+    browser: z.enum(['desktop', 'chrome']).optional().describe('Which target to launch. "desktop" (default) = TradingView Desktop Electron app. "chrome" = Google Chrome / Chromium browser opened to tradingview.com/chart.'),
+  }, async ({ port, kill_existing, browser }) => {
+    try { return jsonResult(await core.launch({ port, kill_existing, browser })); }
+    catch (err) { return jsonResult({ success: false, error: err.message }, true); }
+  });
+
+  server.tool('tv_launch_chrome', 'Launch Google Chrome / Chromium with Chrome DevTools Protocol (remote debugging) enabled and open tradingview.com/chart. Uses an isolated user-data-dir (~/.tradingview-mcp-chrome) so it does not interfere with your normal Chrome profile.', {
+    port: z.coerce.number().optional().describe('CDP port (default 9222)'),
+    kill_existing: z.coerce.boolean().optional().describe('Kill existing Chrome instances first (default false)'),
+    url: z.string().optional().describe('URL to open (default https://www.tradingview.com/chart/)'),
+    profile_dir: z.string().optional().describe('User data dir for the CDP-enabled Chrome (default ~/.tradingview-mcp-chrome)'),
+  }, async ({ port, kill_existing, url, profile_dir }) => {
+    try { return jsonResult(await core.launchChrome({ port, kill_existing, url, profile_dir })); }
     catch (err) { return jsonResult({ success: false, error: err.message }, true); }
   });
 }

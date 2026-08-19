@@ -159,7 +159,118 @@ export async function uiState() {
   return { success: true, ...state };
 }
 
-export async function launch({ port, kill_existing } = {}) {
+export async function launchChrome({ port, kill_existing, url, profile_dir } = {}) {
+  const cdpPort = port || 9222;
+  const killFirst = kill_existing === true;
+  const targetUrl = url || 'https://www.tradingview.com/chart/';
+  const platform = process.platform;
+
+  const pathMap = {
+    darwin: [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      `${process.env.HOME}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`,
+      '/Applications/Chromium.app/Contents/MacOS/Chromium',
+      '/Applications/Google Chrome Beta.app/Contents/MacOS/Google Chrome Beta',
+      '/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    ],
+    win32: [
+      `${process.env.PROGRAMFILES}\\Google\\Chrome\\Application\\chrome.exe`,
+      `${process.env['PROGRAMFILES(X86)']}\\Google\\Chrome\\Application\\chrome.exe`,
+      `${process.env.LOCALAPPDATA}\\Google\\Chrome\\Application\\chrome.exe`,
+      `${process.env.PROGRAMFILES}\\Microsoft\\Edge\\Application\\msedge.exe`,
+      `${process.env['PROGRAMFILES(X86)']}\\Microsoft\\Edge\\Application\\msedge.exe`,
+      `${process.env.LOCALAPPDATA}\\BraveSoftware\\Brave-Browser\\Application\\brave.exe`,
+    ],
+    linux: [
+      '/usr/bin/google-chrome',
+      '/usr/bin/google-chrome-stable',
+      '/usr/bin/chromium',
+      '/usr/bin/chromium-browser',
+      '/snap/bin/chromium',
+      '/opt/google/chrome/chrome',
+      '/usr/bin/brave-browser',
+      '/usr/bin/microsoft-edge',
+    ],
+  };
+
+  let chromePath = null;
+  const candidates = pathMap[platform] || pathMap.linux;
+  for (const p of candidates) {
+    if (p && existsSync(p)) { chromePath = p; break; }
+  }
+
+  if (!chromePath) {
+    for (const bin of ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'brave-browser', 'microsoft-edge', 'chrome']) {
+      try {
+        const cmd = platform === 'win32' ? `where ${bin}.exe` : `which ${bin}`;
+        const found = execSync(cmd, { timeout: 3000 }).toString().trim().split('\n')[0];
+        if (found && existsSync(found)) { chromePath = found; break; }
+      } catch { /* ignore */ }
+    }
+  }
+
+  if (!chromePath) {
+    throw new Error(`Chrome/Chromium not found on ${platform}. Searched: ${candidates.join(', ')}. Launch manually with: /path/to/chrome --remote-debugging-port=${cdpPort} ${targetUrl}`);
+  }
+
+  if (killFirst) {
+    try {
+      if (platform === 'win32') execSync('taskkill /F /IM chrome.exe', { timeout: 5000 });
+      else execSync('pkill -f "Google Chrome" ; pkill -f chromium ; pkill -f chrome', { timeout: 5000 });
+      await new Promise(r => setTimeout(r, 1500));
+    } catch { /* may not be running */ }
+  }
+
+  const userDataDir = profile_dir
+    || `${process.env.HOME || process.env.USERPROFILE || '.'}/.tradingview-mcp-chrome`;
+
+  const args = [
+    `--remote-debugging-port=${cdpPort}`,
+    `--user-data-dir=${userDataDir}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    targetUrl,
+  ];
+
+  const child = spawn(chromePath, args, { detached: true, stdio: 'ignore' });
+  child.unref();
+
+  for (let i = 0; i < 20; i++) {
+    await new Promise(r => setTimeout(r, 1000));
+    try {
+      const http = await import('http');
+      const ready = await new Promise((resolve) => {
+        http.get(`http://localhost:${cdpPort}/json/version`, (res) => {
+          let data = '';
+          res.on('data', (chunk) => data += chunk);
+          res.on('end', () => resolve(data));
+        }).on('error', () => resolve(null));
+      });
+      if (ready) {
+        const info = JSON.parse(ready);
+        return {
+          success: true, mode: 'chrome', platform, binary: chromePath, pid: child.pid,
+          cdp_port: cdpPort, cdp_url: `http://localhost:${cdpPort}`,
+          user_data_dir: userDataDir, url: targetUrl,
+          browser: info.Browser, user_agent: info['User-Agent'],
+        };
+      }
+    } catch { /* retry */ }
+  }
+
+  return {
+    success: true, mode: 'chrome', platform, binary: chromePath, pid: child.pid,
+    cdp_port: cdpPort, cdp_ready: false, user_data_dir: userDataDir, url: targetUrl,
+    warning: 'Chrome launched but CDP not responding yet. It may still be loading. Try tv_health_check in a few seconds.',
+  };
+}
+
+export async function launch({ port, kill_existing, browser } = {}) {
+  if (browser === 'chrome') {
+    return launchChrome({ port, kill_existing });
+  }
   const cdpPort = port || 9222;
   const killFirst = kill_existing !== false;
   const platform = process.platform;

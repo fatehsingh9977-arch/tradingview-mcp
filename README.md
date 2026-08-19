@@ -113,6 +113,25 @@ scripts\launch_tv_debug.bat
 **Or use the MCP tool** (auto-detects your install):
 > "Use tv_launch to start TradingView in debug mode"
 
+**Prefer TradingView in Chrome (browser) instead of the Desktop app?**
+
+The MCP connects to any target whose URL matches `tradingview.com/chart`, so a Chrome tab works too. Launch Chrome with the debug port and an isolated profile:
+
+Mac: `./scripts/launch_chrome_debug_mac.sh`
+Linux: `./scripts/launch_chrome_debug_linux.sh`
+Windows: `scripts\launch_chrome_debug.bat`
+
+Or from Claude: *"Use tv_launch_chrome to open TradingView in Chrome with the debug port"* (also: `tv_launch` with `browser: "chrome"`).
+
+Or manually:
+```bash
+google-chrome --remote-debugging-port=9222 \
+  --user-data-dir=~/.tradingview-mcp-chrome \
+  https://www.tradingview.com/chart/
+```
+
+The `--user-data-dir` flag points Chrome at a separate profile — Chrome ignores `--remote-debugging-port` when it attaches to a profile that is already running elsewhere, so a dedicated profile dir avoids that conflict. Sign in to TradingView once in that profile.
+
 ### 3. Add to Claude Code
 
 Add to your Claude Code MCP config (`~/.claude/.mcp.json` or project `.mcp.json`):
